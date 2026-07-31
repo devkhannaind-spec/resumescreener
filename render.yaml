@@ -48,16 +48,19 @@ services:
       - key: CLIENT_ORIGIN
         sync: false
 
-  - type: worker
+  - type: web
     name: resume-screener-worker
     runtime: docker
     dockerfilePath: ./server/Dockerfile
     dockerContext: ./server
     dockerCommand: node src/worker.js
     plan: free
+    healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
+      - key: PORT
+        value: 5001
       - key: JWT_EXPIRES_IN
         value: 7d
       - key: GROQ_MODEL
