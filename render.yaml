@@ -1,0 +1,65 @@
+envVarGroups:
+  - name: resume-screener-shared
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: MAX_FILES_PER_BATCH
+        value: 100
+      - key: MAX_FILE_SIZE_MB
+        value: 5
+      - key: GROQ_RATE_LIMIT_MAX
+        value: 30
+      - key: GROQ_RATE_LIMIT_DURATION_MS
+        value: 60000
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CLIENT_ORIGIN
+        sync: false
+
+services:
+  - type: web
+    name: resume-screener-api
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    plan: free
+    healthCheckPath: /health
+    envVarGroups:
+      - resume-screener-shared
+    envVars:
+      - key: PORT
+        value: 5000
+
+  - type: worker
+    name: resume-screener-worker
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    dockerCommand: node src/worker.js
+    plan: free
+    envVarGroups:
+      - resume-screener-shared

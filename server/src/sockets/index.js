@@ -1,0 +1,52 @@
+import { Server } from 'socket.io';
+import { env } from '../config/env.js';
+import { subscribeBatchProgress } from '../queues/pubsub.js';
+import { logger } from '../utils/logger.js';
+
+let io = null;
+
+export function initSockets(httpServer) {
+  io = new Server(httpServer, {
+    cors: {
+      origin: env.clientOrigin,
+      methods: ['GET', 'POST'],
+    },
+  });
+
+  io.on('connection', (socket) => {
+    logger.info(`WebSocket client connected: ${socket.id}`);
+
+    socket.on('join-batch', (batchId) => {
+      if (batchId) {
+        socket.join(`batch:${batchId}`);
+        logger.info(`Socket ${socket.id} joined room batch:${batchId}`);
+      }
+    });
+
+    socket.on('leave-batch', (batchId) => {
+      if (batchId) {
+        socket.leave(`batch:${batchId}`);
+        logger.info(`Socket ${socket.id} left room batch:${batchId}`);
+      }
+    });
+
+    socket.on('disconnect', () => {
+      logger.info(`WebSocket client disconnected: ${socket.id}`);
+    });
+  });
+
+  subscribeBatchProgress((data) => {
+    if (io && data.batchId) {
+      io.to(`batch:${data.batchId}`).emit('batch:update', data);
+    }
+  });
+
+  return io;
+}
+
+export function getIO() {
+  if (!io) {
+    throw new Error('Socket.IO not initialized');
+  }
+  return io;
+}
