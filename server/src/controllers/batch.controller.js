@@ -3,6 +3,7 @@ import { getJobById } from '../models/job.model.js';
 import { createBatch, getBatchForUser, getBatchesByJob } from '../models/batch.model.js';
 import { createCandidatesBulk, getCandidatesByBatch } from '../models/candidate.model.js';
 import { screeningQueue } from '../queues/screening.queue.js';
+import { wakeWorker } from '../utils/wakeWorker.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
@@ -41,6 +42,8 @@ export const uploadBatch = asyncHandler(async (req, res) => {
       }),
     ),
   );
+
+  wakeWorker();
 
   res.status(202).json({
     message: 'Batch uploaded and enqueued for screening',

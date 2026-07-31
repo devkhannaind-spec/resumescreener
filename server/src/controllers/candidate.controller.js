@@ -4,6 +4,7 @@ import { getAttemptsByCandidate } from '../models/attempt.model.js';
 import { getJobById } from '../models/job.model.js';
 import { updateCandidateStatus } from '../models/candidate.model.js';
 import { screeningQueue } from '../queues/screening.queue.js';
+import { wakeWorker } from '../utils/wakeWorker.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
@@ -51,6 +52,8 @@ export const rescreenCandidate = asyncHandler(async (req, res) => {
     candidateId: candidate.id,
     isRescreen: true,
   });
+
+  wakeWorker();
 
   res.status(202).json({ message: 'Candidate re-queued for screening' });
 });

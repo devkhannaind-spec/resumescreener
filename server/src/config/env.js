@@ -35,6 +35,14 @@ export const env = {
 
   redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
 
+  // On Render's free tier the worker is deployed as a web service (no free
+  // background-worker type) and spins down after 15 minutes of no HTTP
+  // traffic. A job landing in Redis isn't "traffic" from Render's point of
+  // view, so a sleeping worker would never wake up on its own - this lets
+  // the API nudge it awake right after enqueueing. Unset locally, where the
+  // worker container is always running anyway.
+  workerUrl: process.env.WORKER_URL || null,
+
   jwt: {
     secret: process.env.JWT_SECRET,
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
