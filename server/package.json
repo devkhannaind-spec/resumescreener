@@ -12,7 +12,8 @@
     "worker": "node src/worker.js",
     "worker:dev": "node --watch src/worker.js",
     "test": "node --test \"test/**/*.test.js\"",
-    "db:probe": "node scripts/db-probe.mjs"
+    "db:probe": "node scripts/db-probe.mjs",
+    "db:verify": "node scripts/verify-db.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
