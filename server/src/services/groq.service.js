@@ -57,6 +57,38 @@ Every "evidence" string must be copied character-for-character from the resume t
 `;
 }
 
+const FALLBACK_MODELS = ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b'];
+
+async function createCompletionWithFallback(messages) {
+  const candidates = [env.groq.model, ...FALLBACK_MODELS.filter((m) => m !== env.groq.model)];
+  let lastErr;
+
+  for (const model of candidates) {
+    try {
+      const response = await groq.chat.completions.create({
+        model,
+        messages,
+        temperature: 0,
+        response_format: { type: 'json_object' },
+      });
+      return { response, model };
+    } catch (err) {
+      lastErr = err;
+      if (err.status === 429) {
+        logger.warn('Groq rate limit hit', { retryAfter: err.headers?.['retry-after'] });
+      }
+      const isModelNotFound = err.status === 404 || String(err.message).includes('model_not_found');
+      if (isModelNotFound) {
+        logger.warn(`Groq model "${model}" unavailable, trying fallback model`);
+        continue;
+      }
+      throw ApiError.badRequest(`AI screening failed: ${err.message}`);
+    }
+  }
+
+  throw ApiError.badRequest(`AI screening failed: ${lastErr?.message || 'No available Groq model'}`);
+}
+
 export async function evaluateResume(params) {
   if (!groq) {
     throw ApiError.badRequest('GROQ_API_KEY is not configured on the server');
@@ -71,20 +103,7 @@ export async function evaluateResume(params) {
   let totalTokens = 0;
 
   for (let attempt = 1; attempt <= 2; attempt++) {
-    let response;
-    try {
-      response = await groq.chat.completions.create({
-        model: env.groq.model,
-        messages,
-        temperature: 0,
-        response_format: { type: 'json_object' },
-      });
-    } catch (err) {
-      if (err.status === 429) {
-        logger.warn('Groq rate limit hit', { retryAfter: err.headers?.['retry-after'] });
-      }
-      throw ApiError.badRequest(`AI screening failed: ${err.message}`);
-    }
+    const { response, model: usedModel } = await createCompletionWithFallback(messages);
 
     totalTokens += response.usage?.total_tokens || 0;
     const content = response.choices[0]?.message?.content || '{}';
@@ -105,7 +124,7 @@ export async function evaluateResume(params) {
         ...result.data,
         tokens_used: totalTokens,
         latency_ms: Date.now() - startTime,
-        model: env.groq.model,
+        model: usedModel,
       };
     }
 

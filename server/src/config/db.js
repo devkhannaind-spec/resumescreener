@@ -1,13 +1,18 @@
 import mysql from 'mysql2/promise';
 import { env } from './env.js';
 
+const isLocalHost = ['localhost', '127.0.0.1', '::1', 'mysql'].includes(env.db.host);
+const useSsl =
+  process.env.DB_SSL === 'true' ||
+  (process.env.DB_SSL !== 'false' && env.isProd && !isLocalHost);
+
 export const pool = mysql.createPool({
   host: env.db.host,
   port: env.db.port,
   user: env.db.user,
   password: env.db.password,
   database: env.db.database,
-  ...(env.db.ssl ? { ssl: { rejectUnauthorized: false } } : {}),
+  ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
@@ -16,6 +21,7 @@ export const pool = mysql.createPool({
 });
 
 export async function query(sql, params = []) {
+  if (!schemaEnsured) await ensureSchema();
   const [rows] = await pool.execute(sql, params);
   return rows;
 }
@@ -26,6 +32,7 @@ export async function queryOne(sql, params = []) {
 }
 
 export async function withTransaction(fn) {
+  if (!schemaEnsured) await ensureSchema();
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -146,13 +153,26 @@ const SCHEMA_STATEMENTS = [
   ) ENGINE=InnoDB`,
 ];
 
+let schemaEnsured = false;
+let schemaPromise = null;
+
 export async function ensureSchema() {
-  const conn = await pool.getConnection();
-  try {
-    for (const stmt of SCHEMA_STATEMENTS) {
-      await conn.query(stmt);
-    }
-  } finally {
-    conn.release();
+  if (schemaEnsured) return;
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      const conn = await pool.getConnection();
+      try {
+        for (const stmt of SCHEMA_STATEMENTS) {
+          await conn.query(stmt);
+        }
+        schemaEnsured = true;
+      } finally {
+        conn.release();
+      }
+    })().catch((err) => {
+      schemaPromise = null;
+      throw err;
+    });
   }
+  return schemaPromise;
 }
