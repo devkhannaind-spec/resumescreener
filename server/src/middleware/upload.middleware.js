@@ -2,10 +2,27 @@ import multer from 'multer';
 import { env } from '../config/env.js';
 import { ApiError } from '../utils/ApiError.js';
 
-const ALLOWED = new Set([
+const ALLOWED_MIMES = new Set([
   'application/pdf',
+  'application/x-pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ]);
+
+const GENERIC_MIMES = new Set([
+  'application/octet-stream',
+  'binary/octet-stream',
+  '',
+]);
+
+function isAllowedFile(file) {
+  const mime = (file.mimetype || '').toLowerCase();
+  if (ALLOWED_MIMES.has(mime)) return true;
+  if (GENERIC_MIMES.has(mime)) {
+    const name = (file.originalname || '').toLowerCase();
+    return name.endsWith('.pdf') || name.endsWith('.docx');
+  }
+  return false;
+}
 
 // Memory storage: files go straight from the request to Cloudinary without
 // touching local disk, which keeps the container stateless.
@@ -18,8 +35,8 @@ export const upload = multer({
     files: env.limits.maxFiles,
   },
   fileFilter(req, file, cb) {
-    if (!ALLOWED.has(file.mimetype)) {
-      return cb(ApiError.badRequest(`Unsupported file type: ${file.mimetype}`));
+    if (!isAllowedFile(file)) {
+      return cb(ApiError.badRequest(`Unsupported file type: ${file.mimetype || file.originalname}`));
     }
     cb(null, true);
   },

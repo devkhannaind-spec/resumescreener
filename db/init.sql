@@ -1,4 +1,4 @@
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name          VARCHAR(120)  NOT NULL,
   email         VARCHAR(255)  NOT NULL UNIQUE,
@@ -6,7 +6,7 @@ CREATE TABLE users (
   created_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
-CREATE TABLE jobs (
+CREATE TABLE IF NOT EXISTS jobs (
   id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id        INT UNSIGNED NOT NULL,
   title          VARCHAR(200) NOT NULL,
@@ -21,7 +21,7 @@ CREATE TABLE jobs (
   INDEX idx_jobs_user (user_id, created_at DESC)
 ) ENGINE=InnoDB;
 
-CREATE TABLE batches (
+CREATE TABLE IF NOT EXISTS batches (
   id              CHAR(36) PRIMARY KEY,
   job_id          INT UNSIGNED NOT NULL,
   status          ENUM('queued','processing','completed','failed') NOT NULL DEFAULT 'queued',
@@ -34,7 +34,7 @@ CREATE TABLE batches (
   INDEX idx_batches_job (job_id, created_at DESC)
 ) ENGINE=InnoDB;
 
-CREATE TABLE candidates (
+CREATE TABLE IF NOT EXISTS candidates (
   id                INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   batch_id          CHAR(36)     NOT NULL,
   original_filename VARCHAR(255) NOT NULL,
@@ -55,7 +55,7 @@ CREATE TABLE candidates (
   INDEX idx_candidates_hash (content_hash)
 ) ENGINE=InnoDB;
 
-CREATE TABLE screenings (
+CREATE TABLE IF NOT EXISTS screenings (
   id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   candidate_id     INT UNSIGNED NOT NULL,
   job_id           INT UNSIGNED NOT NULL,
@@ -80,7 +80,7 @@ CREATE TABLE screenings (
   INDEX idx_screenings_cache (content_hash, job_id, prompt_version)
 ) ENGINE=InnoDB;
 
-CREATE TABLE attempts (
+CREATE TABLE IF NOT EXISTS attempts (
   id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   candidate_id  INT UNSIGNED NOT NULL,
   attempt_no    TINYINT UNSIGNED NOT NULL,

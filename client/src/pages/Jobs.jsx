@@ -5,13 +5,20 @@ import { api } from '../api/client.js';
 export default function Jobs() {
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [showForm, setShowForm] = useState(false);
 
   async function loadJobs() {
     setLoading(true);
-    const { data } = await api.get('/jobs');
-    setJobs(data.jobs);
-    setLoading(false);
+    setError(null);
+    try {
+      const { data } = await api.get('/jobs');
+      setJobs(data.jobs);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not load job openings');
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -35,6 +42,8 @@ export default function Jobs() {
           }}
         />
       )}
+
+      {error && <div className="alert alert-error">{error}</div>}
 
       {loading ? (
         <p className="muted">Loading…</p>

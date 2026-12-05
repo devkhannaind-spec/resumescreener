@@ -10,12 +10,18 @@ export default function CandidateDetail() {
   const [screening, setScreening] = useState(null);
   const [attempts, setAttempts] = useState([]);
   const [rescreening, setRescreening] = useState(false);
+  const [error, setError] = useState(null);
 
   async function load() {
-    const { data } = await api.get(`/candidates/${id}`);
-    setCandidate(data.candidate);
-    setScreening(data.screening);
-    setAttempts(data.attempts);
+    setError(null);
+    try {
+      const { data } = await api.get(`/candidates/${id}`);
+      setCandidate(data.candidate);
+      setScreening(data.screening);
+      setAttempts(data.attempts);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not load candidate details');
+    }
   }
 
   useEffect(() => {
@@ -24,12 +30,13 @@ export default function CandidateDetail() {
 
   async function handleRescreen() {
     setRescreening(true);
+    setError(null);
     try {
       await api.post(`/candidates/${id}/rescreen`);
       // Rescreen is async (queued, no socket subscription on this page), so
       // without polling the page would look frozen even though the worker
       // finished - poll until the candidate leaves a non-terminal state.
-      for (let i = 0; i < 15; i++) {
+      for (let i = 0; i < 20; i++) {
         await new Promise((resolve) => setTimeout(resolve, 1200));
         const { data } = await api.get(`/candidates/${id}`);
         setCandidate(data.candidate);
@@ -37,11 +44,14 @@ export default function CandidateDetail() {
         setAttempts(data.attempts);
         if (data.candidate.status === 'done' || data.candidate.status === 'failed') break;
       }
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not rescreen candidate');
     } finally {
       setRescreening(false);
     }
   }
 
+  if (error && !candidate) return <div className="page"><div className="alert alert-error">{error}</div></div>;
   if (!candidate) return <div className="page"><p className="muted">Loading…</p></div>;
 
   return (
@@ -58,10 +68,12 @@ export default function CandidateDetail() {
             )}
           </p>
         </div>
-        <button className="btn btn-primary" onClick={handleRescreen} disabled={rescreening || !candidate.file_url}>
+        <button className="btn btn-primary" onClick={handleRescreen} disabled={rescreening || (!candidate.file_url && !candidate.extracted_text)}>
           {rescreening ? 'Rescreening…' : 'Rescreen'}
         </button>
       </div>
+
+      {error && <div className="alert alert-error">{error}</div>}
 
       {!screening ? (
         <div className="card">

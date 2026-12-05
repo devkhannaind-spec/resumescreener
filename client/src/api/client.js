@@ -20,7 +20,7 @@ api.interceptors.response.use(
     if (err.response?.status === 401) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      if (!location.pathname.startsWith('/login')) {
+      if (!location.pathname.startsWith('/login') && !location.pathname.startsWith('/register')) {
         location.href = '/login';
       }
     }

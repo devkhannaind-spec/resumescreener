@@ -2,6 +2,17 @@ import multer from 'multer';
 import { ApiError } from '../utils/ApiError.js';
 import { logger } from '../utils/logger.js';
 import { env } from '../config/env.js';
+import { formatError } from '../utils/formatError.js';
+
+const DB_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'ER_ACCESS_DENIED_ERROR',
+  'ER_BAD_DB_ERROR',
+  'ER_NO_SUCH_TABLE',
+  'PROTOCOL_CONNECTION_LOST',
+]);
 
 export function notFound(req, res, next) {
   next(ApiError.notFound(`Route ${req.method} ${req.originalUrl} not found`));
@@ -27,8 +38,20 @@ export function errorHandler(err, req, res, next) {
     error = ApiError.badRequest('Invalid JSON body');
   }
 
+  const errCode = err.code || err.errors?.[0]?.code;
+  if (!(error instanceof ApiError) && DB_ERROR_CODES.has(errCode)) {
+    const detail = formatError(err);
+    logger.error('database error', { code: errCode, msg: detail });
+    error = new ApiError(
+      503,
+      env.isProd
+        ? 'Database service unavailable'
+        : `Database error (${errCode}): ${detail}`,
+    );
+  }
+
   if (!(error instanceof ApiError)) {
-    logger.error('unhandled error', { msg: err.message, stack: err.stack });
+    logger.error('unhandled error', { msg: formatError(err), stack: err.stack });
     error = new ApiError(500, 'Internal server error');
   } else if (error.statusCode >= 500) {
     logger.error(error.message, { stack: err.stack });

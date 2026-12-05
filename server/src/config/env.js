@@ -31,6 +31,7 @@ export const env = {
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
+    ssl: process.env.DB_SSL === 'true',
   },
 
   redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
@@ -56,7 +57,7 @@ export const env = {
 
   groq: {
     apiKey: process.env.GROQ_API_KEY,
-    model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+    model: process.env.GROQ_MODEL || 'qwen/qwen3.8-27b',
   },
 
   limits: {

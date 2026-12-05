@@ -13,17 +13,23 @@ export default function JobDetail() {
   const [missingFilter, setMissingFilter] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
   const fileInputRef = useRef(null);
 
   async function loadAll() {
-    const [jobRes, batchesRes, rankingsRes] = await Promise.all([
-      api.get(`/jobs/${jobId}`),
-      api.get(`/jobs/${jobId}/batches`),
-      api.get(`/jobs/${jobId}/rankings`, { params: { limit: 200 } }),
-    ]);
-    setJob(jobRes.data.job);
-    setBatches(batchesRes.data.batches);
-    setRankings(rankingsRes.data.rankings);
+    setLoadError(null);
+    try {
+      const [jobRes, batchesRes, rankingsRes] = await Promise.all([
+        api.get(`/jobs/${jobId}`),
+        api.get(`/jobs/${jobId}/batches`),
+        api.get(`/jobs/${jobId}/rankings`, { params: { limit: 200 } }),
+      ]);
+      setJob(jobRes.data.job);
+      setBatches(batchesRes.data.batches);
+      setRankings(rankingsRes.data.rankings);
+    } catch (err) {
+      setLoadError(err.response?.data?.message || 'Could not load job details');
+    }
   }
 
   useEffect(() => {
@@ -41,9 +47,7 @@ export default function JobDetail() {
       const formData = new FormData();
       for (const file of files) formData.append('resumes', file);
 
-      const { data } = await api.post(`/jobs/${jobId}/batches`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
+      const { data } = await api.post(`/jobs/${jobId}/batches`, formData);
       navigate(`/jobs/${jobId}/batches/${data.batch.id}`);
     } catch (err) {
       setUploadError(err.response?.data?.message || 'Upload failed');
@@ -60,6 +64,7 @@ export default function JobDetail() {
     return true;
   });
 
+  if (loadError) return <div className="page"><div className="alert alert-error">{loadError}</div></div>;
   if (!job) return <div className="page"><p className="muted">Loading…</p></div>;
 
   return (

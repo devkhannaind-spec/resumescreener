@@ -4,9 +4,7 @@ import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 import { ApiError } from '../utils/ApiError.js';
 
-const groq = new Groq({
-  apiKey: env.groq.apiKey || 'dummy_key',
-});
+const groq = env.groq.apiKey ? new Groq({ apiKey: env.groq.apiKey }) : null;
 
 const score = z.number().int().min(0).max(100);
 
@@ -60,6 +58,9 @@ Every "evidence" string must be copied character-for-character from the resume t
 }
 
 export async function evaluateResume(params) {
+  if (!groq) {
+    throw ApiError.badRequest('GROQ_API_KEY is not configured on the server');
+  }
   const startTime = Date.now();
   const messages = [
     { role: 'system', content: 'You are a professional HR assistant. Always output JSON only, matching the schema exactly.' },

@@ -8,6 +8,7 @@ export default function BatchLive() {
   const navigate = useNavigate();
   const [batch, setBatch] = useState(null);
   const [candidates, setCandidates] = useState([]);
+  const [error, setError] = useState(null);
 
   // Always fetch current state before trusting events, and re-fetch on every
   // (re)connect - a socket that drops and reconnects mid-batch would otherwise
@@ -17,10 +18,17 @@ export default function BatchLive() {
     const socket = getSocket();
 
     async function refresh() {
-      const { data } = await api.get(`/batches/${batchId}`);
-      if (cancelled) return;
-      setBatch(data.batch);
-      setCandidates(data.candidates);
+      try {
+        const { data } = await api.get(`/batches/${batchId}`);
+        if (cancelled) return;
+        setError(null);
+        setBatch(data.batch);
+        setCandidates(data.candidates);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.response?.data?.message || 'Could not load batch status');
+        }
+      }
     }
 
     function onConnect() {
@@ -46,14 +54,20 @@ export default function BatchLive() {
     if (socket.connected) onConnect();
     else refresh();
 
+    const pollTimer = setInterval(() => {
+      refresh();
+    }, 3000);
+
     return () => {
       cancelled = true;
+      clearInterval(pollTimer);
       socket.off('connect', onConnect);
       socket.off('batch:update', onUpdate);
       socket.emit('leave-batch', batchId);
     };
   }, [batchId]);
 
+  if (error && !batch) return <div className="page"><div className="alert alert-error">{error}</div></div>;
   if (!batch) return <div className="page"><p className="muted">Loading…</p></div>;
 
   const total = batch.total_count || 1;

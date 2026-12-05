@@ -14,7 +14,7 @@ services:
       - key: JWT_EXPIRES_IN
         value: 7d
       - key: GROQ_MODEL
-        value: llama-3.3-70b-versatile
+        value: qwen/qwen3.8-27b
       - key: MAX_FILES_PER_BATCH
         value: 100
       - key: MAX_FILE_SIZE_MB
@@ -66,7 +66,7 @@ services:
       - key: JWT_EXPIRES_IN
         value: 7d
       - key: GROQ_MODEL
-        value: llama-3.3-70b-versatile
+        value: qwen/qwen3.8-27b
       - key: MAX_FILES_PER_BATCH
         value: 100
       - key: MAX_FILE_SIZE_MB

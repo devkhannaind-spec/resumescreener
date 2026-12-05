@@ -8,6 +8,7 @@ import { uploadResumeBuffer } from '../services/upload.service.js';
 import { publishBatchProgress } from '../queues/pubsub.js';
 import { logger } from '../utils/logger.js';
 import { contentHash } from '../utils/hash.js';
+import { formatError } from '../utils/formatError.js';
 
 export async function processScreeningJob(job) {
   const { candidateId, fileBufferBase64, isRescreen } = job.data;
@@ -28,70 +29,118 @@ export async function processScreeningJob(job) {
     throw new Error(`Job #${batch.job_id} not found`);
   }
 
-  let attemptNo = (job.attemptsMade || 0) + 1;
+  const attemptNo = (job.attemptsMade || 0) + 1;
 
   try {
-    // Stage 0: Storage. The upload request only inserted rows and enqueued
-    // this job with the raw bytes attached - Cloudinary never runs on the
-    // request path, so this is where the file actually lands in storage.
-    let buffer;
+    // Stage 0: Storage (best-effort when buffer is in memory so a Cloudinary
+    // hiccup doesn't prevent parsing and AI scoring from completing).
+    let buffer = null;
+    let extractedText = null;
+
     if (fileBufferBase64) {
       buffer = Buffer.from(fileBufferBase64, 'base64');
       if (!candidate.file_url) {
         const uploadStart = Date.now();
-        const uploaded = await uploadResumeBuffer(buffer, candidate.batch_id, candidate.original_filename);
-        await updateCandidateStorage(candidate.id, { fileUrl: uploaded.url, filePublicId: uploaded.publicId });
-        await createAttempt({
-          candidateId: candidate.id,
-          attemptNo,
-          stage: 'storage',
-          status: 'success',
-          durationMs: Date.now() - uploadStart,
-        });
+        try {
+          const uploaded = await uploadResumeBuffer(buffer, candidate.batch_id, candidate.original_filename);
+          await updateCandidateStorage(candidate.id, { fileUrl: uploaded.url, filePublicId: uploaded.publicId });
+          await createAttempt({
+            candidateId: candidate.id,
+            attemptNo,
+            stage: 'storage',
+            status: 'success',
+            durationMs: Date.now() - uploadStart,
+          });
+        } catch (storageErr) {
+          const storageMsg = formatError(storageErr);
+          logger.warn(`Cloudinary upload failed for candidate #${candidate.id}: ${storageMsg}`);
+          await createAttempt({
+            candidateId: candidate.id,
+            attemptNo,
+            stage: 'storage',
+            status: 'failed',
+            errorMessage: storageMsg,
+            durationMs: Date.now() - uploadStart,
+          });
+        }
       }
+    } else if (candidate.file_url) {
+      try {
+        const response = await fetch(candidate.file_url);
+        if (!response.ok) {
+          throw new Error(`Failed to download stored file (HTTP ${response.status})`);
+        }
+        const arrayBuffer = await response.arrayBuffer();
+        buffer = Buffer.from(arrayBuffer);
+      } catch (downloadErr) {
+        if (candidate.extracted_text) {
+          logger.warn(`Falling back to stored extracted_text for rescreen of candidate #${candidate.id}: ${formatError(downloadErr)}`);
+          extractedText = candidate.extracted_text;
+        } else {
+          throw downloadErr;
+        }
+      }
+    } else if (candidate.extracted_text) {
+      extractedText = candidate.extracted_text;
     } else {
-      const response = await fetch(candidate.file_url);
-      if (!response.ok) {
-        throw new Error(`Failed to download stored file (HTTP ${response.status})`);
-      }
-      const arrayBuffer = await response.arrayBuffer();
-      buffer = Buffer.from(arrayBuffer);
+      throw new Error('No resume file or extracted text available for screening');
     }
 
     // Stage 1: Parsing
-    await updateCandidateStatus(candidate.id, 'parsing');
-    const parseStart = Date.now();
+    if (buffer) {
+      await updateCandidateStatus(candidate.id, 'parsing');
+      await publishBatchProgress({
+        batchId: batch.id,
+        jobId: batch.job_id,
+        candidateId: candidate.id,
+        status: 'parsing',
+      });
 
-    const { extractedText, parsedName, parsedEmail, parsedPhone } = await parseDocumentText(
-      buffer,
-      candidate.mime_type,
-      candidate.original_filename
-    );
+      const parseStart = Date.now();
+      const parsed = await parseDocumentText(
+        buffer,
+        candidate.mime_type,
+        candidate.original_filename,
+      );
+      extractedText = parsed.extractedText;
 
-    const hash = contentHash({
-      text: extractedText,
-      jobId: jobDetails.id,
-      promptVersion: jobDetails.prompt_version || 'v1',
-    });
+      if (!extractedText) {
+        throw new Error('Could not extract text from resume (file may be empty or an image-only scan)');
+      }
 
-    await updateCandidateParsed({
-      id: candidate.id,
-      extractedText,
-      parsedName,
-      parsedEmail,
-      parsedPhone,
-      contentHash: hash,
-    });
+      const hash = contentHash({
+        text: extractedText,
+        jobId: jobDetails.id,
+        promptVersion: jobDetails.prompt_version || 'v1',
+      });
 
-    await createAttempt({
-      candidateId: candidate.id,
-      attemptNo,
-      stage: 'parsing',
-      status: 'success',
-      durationMs: Date.now() - parseStart,
-    });
+      await updateCandidateParsed({
+        id: candidate.id,
+        extractedText,
+        parsedName: parsed.parsedName,
+        parsedEmail: parsed.parsedEmail,
+        parsedPhone: parsed.parsedPhone,
+        contentHash: hash,
+      });
+
+      await createAttempt({
+        candidateId: candidate.id,
+        attemptNo,
+        stage: 'parsing',
+        status: 'success',
+        durationMs: Date.now() - parseStart,
+      });
+    }
 
     // Stage 2: Scoring
+    await updateCandidateStatus(candidate.id, 'scoring');
+    await publishBatchProgress({
+      batchId: batch.id,
+      jobId: batch.job_id,
+      candidateId: candidate.id,
+      status: 'scoring',
+    });
+
     const scoreStart = Date.now();
     await processScreeningForCandidate({
       candidate,
@@ -132,14 +181,15 @@ export async function processScreeningJob(job) {
 
     return { candidateId: candidate.id, status: 'done' };
   } catch (err) {
-    logger.error(`Failed candidate #${candidate.id} processing (attempt ${attemptNo}): ${err.message}`);
+    const errMsg = formatError(err);
+    logger.error(`Failed candidate #${candidate.id} processing (attempt ${attemptNo}): ${errMsg}`);
 
     await createAttempt({
       candidateId: candidate.id,
       attemptNo,
       stage: 'processing',
       status: 'failed',
-      errorMessage: err.message,
+      errorMessage: errMsg,
       durationMs: Date.now() - startTime,
     });
 
@@ -153,7 +203,7 @@ export async function processScreeningJob(job) {
       throw err;
     }
 
-    await updateCandidateStatus(candidate.id, 'failed', err.message);
+    await updateCandidateStatus(candidate.id, 'failed', errMsg);
 
     if (!isRescreen) {
       const updatedBatch = await incrementBatchCounts(batch.id, { processed: 0, failed: 1 });
@@ -162,7 +212,7 @@ export async function processScreeningJob(job) {
         jobId: batch.job_id,
         candidateId: candidate.id,
         status: 'failed',
-        error: err.message,
+        error: errMsg,
         processedCount: updatedBatch.processed_count,
         failedCount: updatedBatch.failed_count,
         totalCount: updatedBatch.total_count,
@@ -174,7 +224,7 @@ export async function processScreeningJob(job) {
         jobId: batch.job_id,
         candidateId: candidate.id,
         status: 'failed',
-        error: err.message,
+        error: errMsg,
         rescreen: true,
       });
     }

@@ -2,7 +2,7 @@ import http from 'node:http';
 import { Worker } from 'bullmq';
 import { SCREENING_QUEUE_NAME } from './queues/screening.queue.js';
 import { processScreeningJob } from './jobs/screening.processor.js';
-import { redisConnection } from './config/redis.js';
+import { getRedisConnection, isRedisAvailable } from './config/redis.js';
 import { logger } from './utils/logger.js';
 
 logger.info('Starting Resume Screener Background Worker...');
@@ -18,26 +18,37 @@ healthServer.listen(process.env.PORT || 5001, () => {
   logger.info(`Worker health server listening on port ${process.env.PORT || 5001}`);
 });
 
-const worker = new Worker(SCREENING_QUEUE_NAME, processScreeningJob, {
-  connection: redisConnection,
-  concurrency: 5,
-  limiter: {
-    max: Number(process.env.GROQ_RATE_LIMIT_MAX) || 30,
-    duration: Number(process.env.GROQ_RATE_LIMIT_DURATION_MS) || 60000,
-  },
-});
+let worker = null;
 
-worker.on('completed', (job) => {
-  logger.info(`Completed job #${job.id} for candidate #${job.data?.candidateId}`);
-});
+async function startWorker() {
+  if (!(await isRedisAvailable())) {
+    logger.warn('Redis is unavailable; skipping BullMQ worker startup (API server processes jobs in-process).');
+    return;
+  }
 
-worker.on('failed', (job, err) => {
-  logger.error(`Job #${job?.id} failed with error: ${err.message}`);
-});
+  worker = new Worker(SCREENING_QUEUE_NAME, processScreeningJob, {
+    connection: getRedisConnection(),
+    concurrency: 5,
+    limiter: {
+      max: Number(process.env.GROQ_RATE_LIMIT_MAX) || 30,
+      duration: Number(process.env.GROQ_RATE_LIMIT_DURATION_MS) || 60000,
+    },
+  });
+
+  worker.on('completed', (job) => {
+    logger.info(`Completed job #${job.id} for candidate #${job.data?.candidateId}`);
+  });
+
+  worker.on('failed', (job, err) => {
+    logger.error(`Job #${job?.id} failed with error: ${err.message}`);
+  });
+}
+
+startWorker();
 
 process.on('SIGINT', async () => {
   logger.info('Shutting down worker...');
-  await worker.close();
+  if (worker) await worker.close();
   healthServer.close();
   process.exit(0);
 });

@@ -3,7 +3,7 @@ import { getScreeningByCandidate, getRankedCandidatesForJob } from '../models/sc
 import { getAttemptsByCandidate } from '../models/attempt.model.js';
 import { getJobById } from '../models/job.model.js';
 import { updateCandidateStatus } from '../models/candidate.model.js';
-import { screeningQueue } from '../queues/screening.queue.js';
+import { enqueueScreeningJob } from '../queues/screening.queue.js';
 import { wakeWorker } from '../utils/wakeWorker.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -43,12 +43,12 @@ export const rescreenCandidate = asyncHandler(async (req, res) => {
   if (!candidate) {
     throw ApiError.notFound('Candidate not found');
   }
-  if (!candidate.file_public_id) {
+  if (!candidate.file_public_id && !candidate.extracted_text) {
     throw ApiError.badRequest('Candidate file is not stored yet, try again shortly');
   }
 
   await updateCandidateStatus(candidate.id, 'pending');
-  await screeningQueue.add(`rescreen_${candidate.id}`, {
+  await enqueueScreeningJob(`rescreen_${candidate.id}`, {
     candidateId: candidate.id,
     isRescreen: true,
   });

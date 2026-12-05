@@ -39,6 +39,8 @@ export function initSockets(httpServer) {
     if (io && data.batchId) {
       io.to(`batch:${data.batchId}`).emit('batch:update', data);
     }
+  }).catch((err) => {
+    logger.error('Failed to subscribe to batch progress', { error: err.message });
   });
 
   return io;

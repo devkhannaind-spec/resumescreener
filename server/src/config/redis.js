@@ -1,16 +1,70 @@
 import Redis from 'ioredis';
 import { env } from './env.js';
 import { logger } from '../utils/logger.js';
+import { formatError } from '../utils/formatError.js';
 
-export const redisConnection = new Redis(env.redisUrl, {
-  maxRetriesPerRequest: null,
-  enableReadyCheck: false,
-});
+let redisConnectionInstance = null;
+let redisAvailable = null;
 
-redisConnection.on('connect', () => {
-  logger.info('Connected to Redis');
-});
+export function buildRedisOptions(extra = {}) {
+  const isTls = typeof env.redisUrl === 'string' && env.redisUrl.startsWith('rediss://');
+  return {
+    ...(isTls ? { tls: { rejectUnauthorized: false } } : {}),
+    ...extra,
+  };
+}
 
-redisConnection.on('error', (err) => {
-  logger.error('Redis connection error', { error: err.message });
-});
+export async function isRedisAvailable(timeoutMs = 1500) {
+  if (redisAvailable !== null) return redisAvailable;
+
+  if (!env.redisUrl || env.redisUrl === 'disabled' || env.redisUrl === 'memory') {
+    redisAvailable = false;
+    return false;
+  }
+
+  const probe = new Redis(
+    env.redisUrl,
+    buildRedisOptions({
+      lazyConnect: true,
+      maxRetriesPerRequest: 0,
+      enableReadyCheck: false,
+      connectTimeout: timeoutMs,
+      retryStrategy: () => null,
+    }),
+  );
+
+  // Prevent Node's unhandled 'error' event crash while probing.
+  probe.on('error', () => {});
+
+  try {
+    await probe.connect();
+    await probe.ping();
+    redisAvailable = true;
+  } catch (err) {
+    redisAvailable = false;
+    logger.warn(`Redis unavailable at ${env.redisUrl} (${formatError(err)}); using in-process queue & pub/sub`);
+  } finally {
+    probe.disconnect();
+  }
+
+  return redisAvailable;
+}
+
+export function getRedisConnection() {
+  if (!redisConnectionInstance) {
+    redisConnectionInstance = new Redis(
+      env.redisUrl,
+      buildRedisOptions({
+        maxRetriesPerRequest: null,
+        enableReadyCheck: false,
+      }),
+    );
+    redisConnectionInstance.on('connect', () => {
+      logger.info('Connected to Redis');
+    });
+    redisConnectionInstance.on('error', (err) => {
+      logger.error('Redis connection error', { error: formatError(err) });
+    });
+  }
+  return redisConnectionInstance;
+}
