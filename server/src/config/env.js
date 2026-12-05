@@ -23,7 +23,12 @@ if (missing.length) {
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT) || 5000,
-  clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+  // Comma-separated, so one deployment can serve a production domain plus
+  // preview deployments (e.g. Vercel preview URLs) without a code change.
+  clientOrigins: (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+    .split(',')
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter(Boolean),
 
   db: {
     host: process.env.DB_HOST,

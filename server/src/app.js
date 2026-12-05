@@ -3,13 +3,14 @@ import cors from 'cors';
 import { env } from './config/env.js';
 import { verifyConnection, ensureSchema, sslMode } from './config/db.js';
 import { redisStatus } from './config/redis.js';
+import { corsOptions } from './config/cors.js';
 import routes from './routes/index.js';
 import { errorHandler, notFound } from './middleware/error.middleware.js';
 import { formatError } from './utils/formatError.js';
 
 export const app = express();
 
-app.use(cors({ origin: env.clientOrigin, credentials: true }));
+app.use(cors(corsOptions));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -55,6 +56,7 @@ app.get('/health', async (req, res) => {
     schema,
     ...(schemaCode ? { schemaCode } : {}),
     redis: redisStatus(),
+    allowedOrigins: env.clientOrigins,
     queue: redisStatus() === 'up' ? 'bullmq' : 'in-process',
     model: env.groq.model,
     hasGroqKey: Boolean(env.groq.apiKey),

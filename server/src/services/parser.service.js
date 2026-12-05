@@ -37,10 +37,26 @@ function extractEmail(text) {
   return match ? match[0] : null;
 }
 
+/**
+ * The previous pattern hard-coded North American 3-3-4 grouping, so it missed
+ * every number grouped differently - an Indian "+91 98765 43210" (5-5) and a
+ * UK "+44 20 7946 0958" (2-4-4) both came back null. Instead of enumerating
+ * national formats, collect each run of digits-and-separators and keep the
+ * first whose digit count is a plausible phone length. E.164 allows at most
+ * 15 digits, and 10 is the shortest we care about, which also keeps year
+ * ranges like "2022-2026" (8 digits) from matching.
+ */
 function extractPhone(text) {
-  const phoneRegex = /(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/;
-  const match = text.match(phoneRegex);
-  return match ? match[0] : null;
+  const candidates = text.match(/\+?\d[\d\s().-]{7,}\d/g) || [];
+
+  for (const candidate of candidates) {
+    const digits = candidate.replace(/\D/g, '');
+    if (digits.length >= 10 && digits.length <= 15) {
+      return candidate.trim();
+    }
+  }
+
+  return null;
 }
 
 function extractName(text, filename) {

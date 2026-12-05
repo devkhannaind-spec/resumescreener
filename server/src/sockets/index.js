@@ -1,5 +1,5 @@
 import { Server } from 'socket.io';
-import { env } from '../config/env.js';
+import { isAllowedOrigin } from '../config/cors.js';
 import { subscribeBatchProgress } from '../queues/pubsub.js';
 import { logger } from '../utils/logger.js';
 
@@ -8,8 +8,12 @@ let io = null;
 export function initSockets(httpServer) {
   io = new Server(httpServer, {
     cors: {
-      origin: env.clientOrigin,
+      origin(origin, callback) {
+        if (isAllowedOrigin(origin)) return callback(null, true);
+        callback(new Error(`Origin ${origin} is not allowed by CORS`));
+      },
       methods: ['GET', 'POST'],
+      credentials: true,
     },
   });
 
