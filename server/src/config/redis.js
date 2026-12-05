@@ -50,6 +50,16 @@ export async function isRedisAvailable(timeoutMs = 1500) {
   return redisAvailable;
 }
 
+/**
+ * Synchronous, non-blocking view of the cached probe result - safe to call
+ * from /health without opening a socket. 'unknown' means the probe has not
+ * run yet (the API warms it in the background just after startup).
+ */
+export function redisStatus() {
+  if (redisAvailable === null) return 'unknown';
+  return redisAvailable ? 'up' : 'down';
+}
+
 export function getRedisConnection() {
   if (!redisConnectionInstance) {
     redisConnectionInstance = new Redis(

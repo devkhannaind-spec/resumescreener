@@ -19,6 +19,13 @@ services:
         value: 100
       - key: MAX_FILE_SIZE_MB
         value: 5
+      # Free managed MySQL plans cap concurrent connections well below the
+      # mysql2 default of 10, and a sleeping remote DB should fail fast
+      # rather than hold a request open for the full default timeout.
+      - key: DB_POOL_LIMIT
+        value: 5
+      - key: DB_CONNECT_TIMEOUT_MS
+        value: 8000
       - key: GROQ_RATE_LIMIT_MAX
         value: 30
       - key: GROQ_RATE_LIMIT_DURATION_MS
@@ -71,6 +78,13 @@ services:
         value: 100
       - key: MAX_FILE_SIZE_MB
         value: 5
+      # Free managed MySQL plans cap concurrent connections well below the
+      # mysql2 default of 10, and a sleeping remote DB should fail fast
+      # rather than hold a request open for the full default timeout.
+      - key: DB_POOL_LIMIT
+        value: 5
+      - key: DB_CONNECT_TIMEOUT_MS
+        value: 8000
       - key: GROQ_RATE_LIMIT_MAX
         value: 30
       - key: GROQ_RATE_LIMIT_DURATION_MS

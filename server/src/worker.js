@@ -3,7 +3,10 @@ import { Worker } from 'bullmq';
 import { SCREENING_QUEUE_NAME } from './queues/screening.queue.js';
 import { processScreeningJob } from './jobs/screening.processor.js';
 import { getRedisConnection, isRedisAvailable } from './config/redis.js';
+import { installProcessGuards } from './utils/processGuards.js';
 import { logger } from './utils/logger.js';
+
+installProcessGuards('worker');
 
 logger.info('Starting Resume Screener Background Worker...');
 
@@ -46,9 +49,19 @@ async function startWorker() {
 
 startWorker();
 
-process.on('SIGINT', async () => {
-  logger.info('Shutting down worker...');
-  if (worker) await worker.close();
+// Render sends SIGTERM (not SIGINT) when stopping or hibernating a service,
+// so handling only SIGINT meant in-flight jobs were killed without BullMQ
+// releasing their locks, leaving them stalled until the lock expired.
+async function shutdown(signal) {
+  logger.info(`${signal} received, shutting down worker...`);
+  try {
+    if (worker) await worker.close();
+  } catch (err) {
+    logger.error('Error closing worker', { error: err.message });
+  }
   healthServer.close();
   process.exit(0);
-});
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

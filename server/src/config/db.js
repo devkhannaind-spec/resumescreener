@@ -1,5 +1,7 @@
 import mysql from 'mysql2/promise';
 import { env } from './env.js';
+import { logger } from '../utils/logger.js';
+import { formatError } from '../utils/formatError.js';
 
 const isLocalHost = ['localhost', '127.0.0.1', '::1', 'mysql'].includes(env.db.host);
 const useSsl =
@@ -14,10 +16,25 @@ export const pool = mysql.createPool({
   database: env.db.database,
   ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   waitForConnections: true,
-  connectionLimit: 10,
+  // Free managed MySQL plans cap concurrent connections well below 10, and
+  // exhausting them surfaces as ER_CON_COUNT_ERROR / ER_USER_LIMIT_REACHED.
+  connectionLimit: Number(process.env.DB_POOL_LIMIT) || 5,
   queueLimit: 0,
+  // Fail fast instead of hanging a request for mysql2's default 10s whenever
+  // the remote database is unreachable.
+  connectTimeout: Number(process.env.DB_CONNECT_TIMEOUT_MS) || 8000,
   enableKeepAlive: true,
   dateStrings: true,
+});
+
+// A managed database dropping an idle pooled connection emits 'error' on the
+// pool. With no listener, Node turns that into an uncaughtException and the
+// whole API process dies. Log it and let the pool replace the connection.
+pool.on('error', (err) => {
+  logger.error('MySQL pool error (connection will be recycled)', {
+    code: err?.code || null,
+    error: formatError(err),
+  });
 });
 
 export async function query(sql, params = []) {
