@@ -11,7 +11,8 @@
     "start": "node src/index.js",
     "worker": "node src/worker.js",
     "worker:dev": "node --watch src/worker.js",
-    "test": "node --test \"test/**/*.test.js\""
+    "test": "node --test \"test/**/*.test.js\"",
+    "db:probe": "node scripts/db-probe.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
