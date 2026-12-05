@@ -57,7 +57,16 @@ Every "evidence" string must be copied character-for-character from the resume t
 `;
 }
 
-const FALLBACK_MODELS = ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b'];
+// Chat models confirmed available on this Groq account. GROQ_MODEL is tried
+// first; anything 404ing falls through to these in order. Keep this list in
+// sync with `GET https://api.groq.com/openai/v1/models` - a model that was
+// retired by Groq (llama-3.3-70b-versatile, for one) costs a wasted round
+// trip on every single screening before the fallback rescues it.
+const FALLBACK_MODELS = [
+  'qwen/qwen3.8-27b',
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
+];
 
 async function createCompletionWithFallback(messages) {
   const candidates = [env.groq.model, ...FALLBACK_MODELS.filter((m) => m !== env.groq.model)];

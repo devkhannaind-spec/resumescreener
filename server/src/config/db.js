@@ -4,20 +4,26 @@ import { logger } from '../utils/logger.js';
 import { formatError } from '../utils/formatError.js';
 
 const isLocalHost = ['localhost', '127.0.0.1', '::1', 'mysql'].includes(env.db.host);
-const useSsl =
-  process.env.DB_SSL === 'true' ||
-  (process.env.DB_SSL !== 'false' && env.isProd && !isLocalHost);
 
-export const pool = mysql.createPool({
+// DB_SSL forces a mode and disables negotiation; unset means "figure it out".
+const forcedSsl =
+  process.env.DB_SSL === 'true' ? true :
+  process.env.DB_SSL === 'false' ? false :
+  null;
+
+// Remote hosts are tried with TLS first, local ones without.
+const preferSsl = forcedSsl !== null ? forcedSsl : !isLocalHost;
+
+const BASE_OPTIONS = {
   host: env.db.host,
   port: env.db.port,
   user: env.db.user,
   password: env.db.password,
   database: env.db.database,
-  ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   waitForConnections: true,
-  // Free managed MySQL plans cap concurrent connections well below 10, and
-  // exhausting them surfaces as ER_CON_COUNT_ERROR / ER_USER_LIMIT_REACHED.
+  // Free managed MySQL plans cap concurrent connections well below the
+  // mysql2 default of 10, and exhausting them surfaces as
+  // ER_CON_COUNT_ERROR / ER_USER_LIMIT_REACHED.
   connectionLimit: Number(process.env.DB_POOL_LIMIT) || 5,
   queueLimit: 0,
   // Fail fast instead of hanging a request for mysql2's default 10s whenever
@@ -25,21 +31,92 @@ export const pool = mysql.createPool({
   connectTimeout: Number(process.env.DB_CONNECT_TIMEOUT_MS) || 8000,
   enableKeepAlive: true,
   dateStrings: true,
-});
+};
 
-// A managed database dropping an idle pooled connection emits 'error' on the
-// pool. With no listener, Node turns that into an uncaughtException and the
-// whole API process dies. Log it and let the pool replace the connection.
-pool.on('error', (err) => {
-  logger.error('MySQL pool error (connection will be recycled)', {
-    code: err?.code || null,
-    error: formatError(err),
+function buildPool(useTls) {
+  const p = mysql.createPool({
+    ...BASE_OPTIONS,
+    ...(useTls ? { ssl: { rejectUnauthorized: false } } : {}),
   });
-});
+  // A managed database dropping an idle pooled connection emits 'error' on
+  // the pool. With no listener, Node turns that into an uncaughtException and
+  // the whole API process dies. Log it and let the pool replace the connection.
+  p.on('error', (err) => {
+    logger.error('MySQL pool error (connection will be recycled)', {
+      code: err?.code || null,
+      error: formatError(err),
+    });
+  });
+  return p;
+}
+
+let activePool = null;
+let activeSsl = null;
+let negotiation = null;
+
+/**
+ * A MySQL server that does not support TLS answers a TLS handshake by simply
+ * closing the socket, which mysql2 surfaces as PROTOCOL_CONNECTION_LOST - the
+ * exact error this deployment hit. The inverse (a server that requires TLS,
+ * reached without it) fails just as opaquely. Rather than hard-coding a guess
+ * from the hostname, try the preferred mode and fall back to the other one
+ * once, then remember whichever worked.
+ *
+ * Set DB_SSL=true or DB_SSL=false to pin a mode and skip negotiation.
+ */
+async function negotiatePool() {
+  const modes = forcedSsl !== null ? [forcedSsl] : [preferSsl, !preferSsl];
+  const failures = [];
+
+  for (const useTls of modes) {
+    const candidate = buildPool(useTls);
+    try {
+      const conn = await candidate.getConnection();
+      try {
+        await conn.ping();
+      } finally {
+        conn.release();
+      }
+      activePool = candidate;
+      activeSsl = useTls;
+      logger.info(`MySQL connected with TLS ${useTls ? 'enabled' : 'disabled'}`);
+      return activePool;
+    } catch (err) {
+      failures.push(`tls=${useTls}: ${err.code || formatError(err)}`);
+      await candidate.end().catch(() => {});
+    }
+  }
+
+  const err = new Error(`Could not connect to MySQL (${failures.join('; ')})`);
+  // Preserve the first failure's code so the error middleware and /health can
+  // still classify this as a database problem.
+  err.code = failures.length && /: ([A-Z_]+)$/.test(failures[0])
+    ? failures[0].match(/: ([A-Z_]+)$/)[1]
+    : 'ECONNREFUSED';
+  throw err;
+}
+
+export async function getPool() {
+  if (activePool) return activePool;
+  if (!negotiation) {
+    negotiation = negotiatePool().catch((err) => {
+      negotiation = null;
+      throw err;
+    });
+  }
+  return negotiation;
+}
+
+/** Which TLS mode actually worked, for /health. */
+export function sslMode() {
+  if (activeSsl === null) return 'unknown';
+  return activeSsl ? 'on' : 'off';
+}
 
 export async function query(sql, params = []) {
   if (!schemaEnsured) await ensureSchema();
-  const [rows] = await pool.execute(sql, params);
+  const activeDb = await getPool();
+  const [rows] = await activeDb.execute(sql, params);
   return rows;
 }
 
@@ -50,7 +127,8 @@ export async function queryOne(sql, params = []) {
 
 export async function withTransaction(fn) {
   if (!schemaEnsured) await ensureSchema();
-  const conn = await pool.getConnection();
+  const activeDb = await getPool();
+  const conn = await activeDb.getConnection();
   try {
     await conn.beginTransaction();
     const result = await fn(conn);
@@ -65,7 +143,8 @@ export async function withTransaction(fn) {
 }
 
 export async function verifyConnection() {
-  const conn = await pool.getConnection();
+  const activeDb = await getPool();
+  const conn = await activeDb.getConnection();
   try {
     await conn.ping();
   } finally {
@@ -177,7 +256,8 @@ export async function ensureSchema() {
   if (schemaEnsured) return;
   if (!schemaPromise) {
     schemaPromise = (async () => {
-      const conn = await pool.getConnection();
+      const activeDb = await getPool();
+      const conn = await activeDb.getConnection();
       try {
         for (const stmt of SCHEMA_STATEMENTS) {
           await conn.query(stmt);

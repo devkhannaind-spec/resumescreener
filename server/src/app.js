@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { env } from './config/env.js';
-import { verifyConnection, ensureSchema } from './config/db.js';
+import { verifyConnection, ensureSchema, sslMode } from './config/db.js';
 import { redisStatus } from './config/redis.js';
 import routes from './routes/index.js';
 import { errorHandler, notFound } from './middleware/error.middleware.js';
@@ -50,6 +50,7 @@ app.get('/health', async (req, res) => {
   res.json({
     status: 'ok',
     db,
+    dbSsl: sslMode(),
     ...(dbCode ? { dbCode } : {}),
     schema,
     ...(schemaCode ? { schemaCode } : {}),
